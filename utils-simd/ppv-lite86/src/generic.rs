@@ -709,8 +709,9 @@ impl Vec4<u64> for u64x4_generic {
         d[i as usize]
     }
     #[inline(always)]
-    fn insert(self, v: u64, i: u32) -> Self {
-        self.0[(i / 2) as usize].insert(v, i % 2);
+    fn insert(mut self, v: u64, i: u32) -> Self {
+        let idx = (i / 2) as usize;
+        self.0[idx] = self.0[idx].insert(v, i % 2);
         self
     }
 }
@@ -868,5 +869,59 @@ mod test {
 
         let y = m.vec(ys);
         assert_eq!(x, y);
+    }
+
+    #[test]
+    fn test_u64x4_insert_and_extract() {
+        let base = <u64x4_generic as MultiLane<[u64; 4]>>::from_lanes([1, 2, 3, 4]);
+        for lane in 0..4u32 {
+            let val = 100 + u64::from(lane);
+            let updated = <u64x4_generic as Vec4<u64>>::insert(base, val, lane);
+            let mut expected = [1, 2, 3, 4];
+            expected[lane as usize] = val;
+            assert_eq!(
+                <u64x4_generic as MultiLane<[u64; 4]>>::to_lanes(updated),
+                expected
+            );
+            assert_eq!(<u64x4_generic as Vec4<u64>>::extract(updated, lane), val);
+            // Unmodified lanes remain intact.
+            for other in 0..4u32 {
+                if other != lane {
+                    assert_eq!(
+                        <u64x4_generic as Vec4<u64>>::extract(updated, other),
+                        expected[other as usize]
+                    );
+                }
+            }
+        }
+
+        // Chained inserts across both inner u64x2 halves.
+        let mut chained = base;
+        chained = <u64x4_generic as Vec4<u64>>::insert(chained, 10, 0);
+        chained = <u64x4_generic as Vec4<u64>>::insert(chained, 20, 1);
+        chained = <u64x4_generic as Vec4<u64>>::insert(chained, 30, 2);
+        chained = <u64x4_generic as Vec4<u64>>::insert(chained, 40, 3);
+        assert_eq!(
+            <u64x4_generic as MultiLane<[u64; 4]>>::to_lanes(chained),
+            [10, 20, 30, 40]
+        );
+    }
+
+    #[test]
+    fn test_u64x2_and_u32x4_insert_and_extract() {
+        let v2 = u64x2_generic::from_lanes([7, 8]);
+        assert_eq!(v2.insert(70, 0).to_lanes(), [70, 8]);
+        assert_eq!(v2.insert(80, 1).to_lanes(), [7, 80]);
+        assert_eq!(v2.insert(70, 0).extract(0), 70);
+        assert_eq!(v2.insert(80, 1).extract(1), 80);
+
+        let v4 = u32x4_generic::from_lanes([1, 2, 3, 4]);
+        for lane in 0..4u32 {
+            let updated = v4.insert(90 + lane, lane);
+            let mut expected = [1, 2, 3, 4];
+            expected[lane as usize] = 90 + lane;
+            assert_eq!(updated.to_lanes(), expected);
+            assert_eq!(updated.extract(lane), 90 + lane);
+        }
     }
 }
